@@ -197,6 +197,57 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
     });
     logStep('renamed a field with newName and kept its data');
 
+    const timestampsChanged = await server.callTool('update_collection', {
+      collection: testCollection,
+      fieldUpdates: [{ name: 'created', newName: 'createdAt' }],
+      removeFields: ['updated'],
+    });
+    const fieldNames = timestampsChanged.fields.map((field) => field.name);
+    assert.equal(fieldNames.includes('createdAt'), true);
+    assert.equal(fieldNames.includes('updated'), false);
+    logStep('renamed and removed the auto-added timestamp fields');
+
+    const viewCollection = `${testCollection}_view`;
+    const view = await server.callTool('create_collection', {
+      name: viewCollection,
+      type: 'view',
+      viewQuery: `SELECT id, title FROM ${testCollection}`,
+    });
+    assert.deepEqual(view.fields.map((field) => field.name), ['id', 'title']);
+    const viewRecords = await server.callTool('list_records', { collection: viewCollection });
+    assert.equal(viewRecords.items[0].title, RECORD_TITLE);
+    await server.callTool('delete_collection', { collection: viewCollection });
+    logStep('created and queried a view collection');
+
+    const { field_types: fieldTypes } = await server.callTool('get_field_schema_reference', {});
+    const typesCollection = `${testCollection}_types`;
+    await server.callTool('create_collection', {
+      name: typesCollection,
+      fields: Object.entries(fieldTypes).map(([type, { example }]) => ({
+        ...example,
+        name: `f_${type}`,
+        ...(type === 'relation' ? { collectionId: viewedCollection.id } : {}),
+      })),
+    });
+    await server.callTool('delete_collection', { collection: typesCollection });
+    logStep('created every field type from the field schema reference');
+
+    const revokedToken = [
+      { alg: 'HS256', typ: 'JWT' },
+      { exp: Math.floor(Date.now() / 1000) + 86400, type: 'auth', collectionId: 'pbc_3142635823', id: 'x' },
+    ]
+      .map((part) => Buffer.from(JSON.stringify(part)).toString('base64url'))
+      .concat('signature')
+      .join('.');
+    assert.equal((await new PocketBaseMCPServer(baseUrl, { token: revokedToken }).callTool('health', {})).code, 200);
+    const recovered = new PocketBaseMCPServer(baseUrl, {
+      token: revokedToken,
+      identity: ADMIN_EMAIL,
+      password: ADMIN_PASSWORD,
+    });
+    assert.equal(Array.isArray((await recovered.callTool('list_collections', {})).items), true);
+    logStep('logged in again after the server rejected an unexpired token');
+
     await server.http.request('PATCH', '/api/settings', { batch: { enabled: true, maxRequests: 50 } });
     const batchCreate = await server.callTool('batch_records', {
       requests: [
@@ -289,12 +340,27 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
     assert.equal(expandedList.items[0].expand.post.id, createdRecord.id);
     logStep('verified relation expand on view and list');
 
-    await server.callTool('create_collection', {
+    const createdAuth = await server.callTool('create_collection', {
       name: authCollection,
       type: 'auth',
       fields: [{ name: 'nickname', type: 'text' }],
       listRule: null,
+      authRule: 'verified = true',
+      manageRule: '@request.auth.id = id',
+      otp: { enabled: true },
     });
+    assert.equal(createdAuth.authRule, 'verified = true');
+    assert.equal(createdAuth.manageRule, '@request.auth.id = id');
+    assert.equal(createdAuth.otp.enabled, true);
+
+    const authRules = await server.callTool('update_collection_rules', {
+      collection: authCollection,
+      authRule: '',
+      manageRule: null,
+    });
+    assert.equal(authRules.currentRules.authRule, '');
+    assert.equal(authRules.currentRules.manageRule, null);
+    logStep('created an auth collection with auth options and updated its auth rules');
 
     const authRecord = await server.callTool('create_record', {
       collection: authCollection,

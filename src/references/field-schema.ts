@@ -2,7 +2,7 @@ export function getFieldSchemaReference() {
   return {
     description: 'PocketBase Collection Field Schema Reference',
     notes: [
-      'create_collection automatically adds created and updated autodate system fields for base and auth collections unless you provide them explicitly.',
+      'create_collection automatically adds created and updated autodate fields for base and auth collections unless you provide them explicitly.',
       'update_collection supports MCP-side schema patching with fieldUpdates/removeFields. MCP will fetch the current collection, merge the changes, and send the final full fields array to PocketBase.',
     ],
     common_properties: {
@@ -119,10 +119,10 @@ export function getFieldSchemaReference() {
         options: {},
         example: { name: 'metadata', type: 'json' },
       },
-      geopoint: {
+      geoPoint: {
         description: 'Geographic coordinates {lon, lat}. Zero default: {lon: 0, lat: 0}',
         options: {},
-        example: { name: 'location', type: 'geopoint' },
+        example: { name: 'location', type: 'geoPoint' },
       },
     },
     api_rules: {
@@ -149,8 +149,8 @@ export function getFieldSchemaReference() {
         { name: 'status', type: 'select', values: ['draft', 'published'], maxSelect: 1 },
         { name: 'author', type: 'relation', collectionId: 'users_id', required: true },
         { name: 'images', type: 'file', maxSelect: 5, mimeTypes: ['image/jpeg', 'image/png'] },
-        { name: 'created', type: 'autodate', onCreate: true, onUpdate: false, system: true },
-        { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true, system: true },
+        { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+        { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
       ],
     },
     update_examples: {

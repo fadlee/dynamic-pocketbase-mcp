@@ -3,16 +3,6 @@ import type { ToolInput } from '../tool-definitions.js';
 import type { CollectionField, CollectionFieldPatch } from '../types.js';
 import type { ToolHandlerContext, ToolHandlerMap } from './types.js';
 
-const NESTED_DATA_FALLBACK_KEYS = [
-  'fields',
-  'indexes',
-  'listRule',
-  'viewRule',
-  'createRule',
-  'updateRule',
-  'deleteRule',
-] as const;
-
 function assertUnique(names: string[], message: (name: string) => string): void {
   const seen = new Set<string>();
   for (const name of names) {
@@ -39,21 +29,11 @@ function normalizeUpdateCollectionInput(input: ToolInput<'update_collection'>): 
   );
   assertUnique(removeFields, (name) => `Duplicate removeFields entry for field: ${name}`);
 
-  let data: Record<string, unknown>;
-  if (nestedData === undefined) {
-    data = topLevel;
-  } else {
-    if ('fieldUpdates' in nestedData || 'removeFields' in nestedData) {
-      throw new ValidationError('fieldUpdates and removeFields must be top-level parameters, not nested under data');
-    }
-
-    data = { ...nestedData };
-    for (const key of NESTED_DATA_FALLBACK_KEYS) {
-      if (key in topLevel && !(key in data)) {
-        data[key] = topLevel[key];
-      }
-    }
+  if (nestedData && ('fieldUpdates' in nestedData || 'removeFields' in nestedData)) {
+    throw new ValidationError('fieldUpdates and removeFields must be top-level parameters, not nested under data');
   }
+
+  const data: Record<string, unknown> = { ...topLevel, ...nestedData };
 
   const hasFieldPatches = fieldUpdates.length > 0 || removeFields.length > 0;
 
@@ -84,7 +64,9 @@ function applyFieldPatches(
   }
 
   for (const fieldName of removeFields) {
-    fieldsByName.delete(fieldName);
+    if (!fieldsByName.delete(fieldName)) {
+      throw new ValidationError(`Cannot remove unknown field: ${fieldName}`);
+    }
   }
 
   for (const { newName, ...fieldPatch } of fieldUpdates) {

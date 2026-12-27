@@ -25,9 +25,12 @@ interface PocketBaseAuthResponse {
 }
 
 const DEFAULT_COLLECTION_SYSTEM_FIELDS: ReadonlyArray<CollectionField> = [
-  { name: 'created', type: 'autodate', onCreate: true, onUpdate: false, system: true },
-  { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true, system: true },
+  { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+  { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
 ];
+
+const RECORD_RULES = ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule'] as const;
+const AUTH_RULES = ['authRule', 'manageRule'] as const;
 
 export class PocketBaseApi {
   constructor(private readonly http: HttpClient) {}
@@ -117,7 +120,8 @@ export class PocketBaseApi {
   }
 
   async health(): Promise<HealthResponse> {
-    return this.http.request<HealthResponse>('GET', '/api/health');
+    // Without the token, because PocketBase v0.42+ rejects every request that has an invalid one.
+    return this.http.request<HealthResponse>('GET', '/api/health', undefined, undefined, false);
   }
 
   async listCollections(args?: ListCollectionsArgs) {
@@ -156,14 +160,12 @@ export class PocketBaseApi {
     return this.http.request<Collection>('GET', `/api/collections/${encodeURIComponent(collection)}`);
   }
 
-  private getCreateCollectionFields(data: CreateCollectionArgs): CollectionField[] {
-    const type = data.type || 'base';
-    const fields = [...(data.fields || [])];
-
-    if (type === 'view') {
-      return fields;
+  private getCreateCollectionFields(data: CreateCollectionArgs): CollectionField[] | undefined {
+    if (data.type === 'view') {
+      return data.fields;
     }
 
+    const fields = [...(data.fields || [])];
     const existingFieldNames = new Set(fields.map((field) => field.name));
 
     for (const field of DEFAULT_COLLECTION_SYSTEM_FIELDS) {
@@ -176,21 +178,8 @@ export class PocketBaseApi {
   }
 
   async createCollection(data: CreateCollectionArgs): Promise<Collection> {
-    const payload: Record<string, unknown> = {
-      name: data.name,
-      type: data.type || 'base',
-      fields: this.getCreateCollectionFields(data),
-    };
-
-    for (const rule of ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule'] as const) {
-      if (data[rule] !== undefined) {
-        payload[rule] = data[rule];
-      }
-    }
-
-    if (data.indexes && data.indexes.length > 0) {
-      payload.indexes = data.indexes;
-    }
+    const fields = this.getCreateCollectionFields(data);
+    const payload = { ...data, type: data.type || 'base', ...(fields ? { fields } : {}) };
 
     return this.http.request<Collection>('POST', '/api/collections', payload);
   }
@@ -217,7 +206,7 @@ export class PocketBaseApi {
     const { collection, ...rules } = args;
     const payload: Record<string, unknown> = {};
 
-    for (const rule of ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule'] as const) {
+    for (const rule of [...RECORD_RULES, ...AUTH_RULES]) {
       if (rule in rules) {
         payload[rule] = rules[rule];
       }
@@ -232,23 +221,19 @@ export class PocketBaseApi {
       };
     }
 
-    const result = await this.http.request<Collection>(
-      'PATCH',
-      `/api/collections/${encodeURIComponent(collection)}`,
-      payload
-    );
+    // PocketBase silently ignores auth rules on other collection types.
+    if (AUTH_RULES.some((rule) => rule in payload) && (await this.viewCollection(collection)).type !== 'auth') {
+      throw new ValidationError('authRule and manageRule only apply to auth collections');
+    }
+
+    const result = await this.updateCollection(collection, payload);
+    const reportedRules = result.type === 'auth' ? [...RECORD_RULES, ...AUTH_RULES] : RECORD_RULES;
 
     return {
       message: 'Collection rules updated successfully',
       collection,
       updatedRules: Object.keys(payload),
-      currentRules: {
-        listRule: result.listRule ?? null,
-        viewRule: result.viewRule ?? null,
-        createRule: result.createRule ?? null,
-        updateRule: result.updateRule ?? null,
-        deleteRule: result.deleteRule ?? null,
-      },
+      currentRules: Object.fromEntries(reportedRules.map((rule) => [rule, result[rule] ?? null])),
     };
   }
 

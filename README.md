@@ -93,7 +93,7 @@ If those steps succeed, your AI can now manage schema and data through this MCP 
 
 ## Authentication
 
-**Environment (recommended for superusers).** Set `POCKETBASE_ADMIN_EMAIL` and `POCKETBASE_ADMIN_PASSWORD`. The server logs in on the first request and logs in again shortly before the token expires. You can also set `POCKETBASE_TOKEN` (for example a long-lived superuser API token). It is used as is, and if credentials are also set, they take over when it expires. Superusers with MFA/OTP enabled cannot use password login.
+**Environment (recommended for superusers).** Set `POCKETBASE_ADMIN_EMAIL` and `POCKETBASE_ADMIN_PASSWORD`. The server logs in on the first request and logs in again shortly before the token expires, or when the server rejects the token. You can also set `POCKETBASE_TOKEN` (for example a long-lived superuser API token). It is used as is, and if credentials are also set, they take over when it expires. Superusers with MFA/OTP enabled cannot use password login.
 
 Automatic login stops as soon as you call `auth_admin`, `auth_user`, `logout`, or `set_base_url`. This means the credentials are never sent to a different server URL. `get_auth_status` reports `autoAuth: true` while it is active.
 
@@ -116,10 +116,10 @@ Automatic login stops as soon as you call `auth_admin`, `auth_user`, `logout`, o
 ### Collections
 - `list_collections` - List all collections
 - `view_collection` - View collection by name or ID
-- `create_collection` - Create new collection (auto-adds `created` and `updated` autodate fields for base/auth collections unless provided)
+- `create_collection` - Create new collection (auto-adds `created` and `updated` autodate fields for base/auth collections unless provided; views take `viewQuery`, auth collections also take `authRule`, `manageRule`, `otp`, `oauth2`, etc.)
 - `update_collection` - Update collection schema/settings (partial object updates allowed; use `fieldUpdates`/`removeFields` for MCP-side schema merging, `newName` inside `fieldUpdates` to rename a field without losing data, or `fields` for direct full-array replacement; see `get_field_schema_reference` examples)
 - `delete_collection` - Delete collection
-- `update_collection_rules` - Update access control rules
+- `update_collection_rules` - Update access control rules (including `authRule` and `manageRule` on auth collections)
 
 ### Records
 - `list_records` - List/search records with filtering, sorting, pagination (`skipTotal` for faster queries on large collections)

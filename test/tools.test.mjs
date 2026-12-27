@@ -251,8 +251,8 @@ test('supports collection tools happy path', async () => {
   assert.equal(calls.some((call) => call.method === 'PATCH' && call.endpoint === '/api/collections/posts'), true);
   assert.deepEqual(createCall.data.fields, [
     { name: 'title', type: 'text' },
-    { name: 'created', type: 'autodate', onCreate: true, onUpdate: false, system: true },
-    { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true, system: true },
+    { name: 'created', type: 'autodate', onCreate: true, onUpdate: false },
+    { name: 'updated', type: 'autodate', onCreate: true, onUpdate: true },
   ]);
 });
 
@@ -345,6 +345,7 @@ test('does not inject created or updated fields into view collections', async ()
   await server.callTool('create_collection', {
     name: 'recent_posts',
     type: 'view',
+    viewQuery: 'SELECT id, title FROM posts',
     fields: [{ name: 'title', type: 'text' }],
   });
 
@@ -356,6 +357,11 @@ test('does not inject created or updated fields into view collections', async ()
 
 test('merges partial field updates before calling PocketBase', async () => {
   const { server, calls } = createServerWithMockRequest();
+  const mockRequest = server.http.request;
+  server.http.request = async (method, ...args) =>
+    method === 'GET'
+      ? makeCollection('posts', { fields: [{ name: 'title', type: 'text' }, { name: 'obsolete', type: 'text' }] })
+      : mockRequest(method, ...args);
 
   await server.callTool('update_collection', {
     collection: 'posts',
@@ -682,4 +688,142 @@ test('accepts datetime strings for date field min/max', async () => {
     fields: [{ name: 'startsAt', type: 'date', min: '2026-01-01 00:00:00.000Z' }],
   });
   assert.equal(calls.at(-1).data.fields[0].min, '2026-01-01 00:00:00.000Z');
+});
+
+test('create_collection forwards viewQuery and does not require fields for views', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await server.callTool('create_collection', {
+    name: 'recent_posts',
+    type: 'view',
+    viewQuery: 'SELECT id, title FROM posts',
+  });
+
+  assert.deepEqual(calls[0].data, {
+    name: 'recent_posts',
+    type: 'view',
+    viewQuery: 'SELECT id, title FROM posts',
+  });
+});
+
+test('create_collection forwards auth collection options', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await server.callTool('create_collection', {
+    name: 'members',
+    type: 'auth',
+    fields: [],
+    authRule: 'verified = true',
+    manageRule: null,
+    otp: { enabled: true },
+  });
+
+  assert.equal(calls[0].data.authRule, 'verified = true');
+  assert.equal(calls[0].data.manageRule, null);
+  assert.deepEqual(calls[0].data.otp, { enabled: true });
+});
+
+test('create_collection rejects options that do not fit the collection type', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await assert.rejects(
+    () => server.callTool('create_collection', { name: 'v', type: 'view' }),
+    /Missing required parameter: viewQuery/
+  );
+  await assert.rejects(
+    () => server.callTool('create_collection', { name: 'posts' }),
+    /Missing required parameter: fields/
+  );
+  await assert.rejects(
+    () => server.callTool('create_collection', { name: 'posts', fields: [], authRule: '' }),
+    /Invalid parameter: authRule only applies to auth collections/
+  );
+  await assert.rejects(
+    () => server.callTool('create_collection', { name: 'posts', fields: [], viewQuery: 'SELECT 1' }),
+    /Invalid parameter: viewQuery only applies to view collections/
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('update_collection_rules updates authRule and manageRule on auth collections only', async () => {
+  const { server, calls } = createServerWithMockRequest();
+  const mockRequest = server.http.request;
+  let type = 'auth';
+  server.http.request = async (...args) => ({ ...(await mockRequest(...args)), type });
+
+  const result = await server.callTool('update_collection_rules', {
+    collection: 'members',
+    authRule: 'verified = true',
+    manageRule: null,
+  });
+  assert.deepEqual(calls.at(-1).data, { authRule: 'verified = true', manageRule: null });
+  assert.deepEqual(result.updatedRules, ['authRule', 'manageRule']);
+  assert.equal(result.currentRules.authRule, 'verified = true');
+  assert.equal(result.currentRules.manageRule, null);
+
+  type = 'base';
+  await assert.rejects(
+    () => server.callTool('update_collection_rules', { collection: 'posts', listRule: '', authRule: '' }),
+    /authRule and manageRule only apply to auth collections/
+  );
+  assert.equal(calls.filter((call) => call.method === 'PATCH').length, 1);
+});
+
+test('update_collection keeps top-level options when data is also given', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await server.callTool('update_collection', {
+    collection: 'members',
+    data: { listRule: '' },
+    listRule: null,
+    authRule: 'verified = true',
+    name: 'people',
+  });
+
+  assert.deepEqual(calls.at(-1).data, { listRule: '', authRule: 'verified = true', name: 'people' });
+});
+
+test('rejects unknown parameters instead of ignoring them', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await assert.rejects(
+    () => server.callTool('list_records', { collection: 'posts', filters: 'a=1', sorting: 'a' }),
+    /Unknown parameter: filters; Unknown parameter: sorting/
+  );
+  await assert.rejects(
+    () => server.callTool('update_collection', { collection: 'posts', listRule: '', removeField: ['title'] }),
+    /Unknown parameter: removeField/
+  );
+  await assert.rejects(
+    () =>
+      server.callTool('batch_records', {
+        requests: [{ action: 'delete', collection: 'posts', id: 'a', recordId: 'b' }],
+      }),
+    /Unknown parameter: requests\[0\]\.recordId/
+  );
+  assert.equal(calls.length, 0);
+
+  // Some clients send a placeholder argument to tools without parameters.
+  await server.callTool('health', { random_string: '' });
+});
+
+test('update_collection rejects removing a field that does not exist', async () => {
+  const { server, calls } = createServerWithMockRequest();
+
+  await assert.rejects(
+    () => server.callTool('update_collection', { collection: 'posts', removeFields: ['titel'] }),
+    /Cannot remove unknown field: titel/
+  );
+  assert.equal(calls.some((call) => call.method === 'PATCH'), false);
+});
+
+test('field schema reference uses the geoPoint type name PocketBase expects', async () => {
+  const { server } = createServerWithMockRequest();
+  const { field_types: types } = await server.callTool('get_field_schema_reference', {});
+
+  for (const [type, { example }] of Object.entries(types)) {
+    assert.equal(example.type, type);
+  }
+  assert.ok(types.geoPoint);
+  assert.equal(types.geopoint, undefined);
 });

@@ -8,7 +8,8 @@ export function getRulesReference() {
       createRule: 'Controls who can create records',
       updateRule: 'Controls who can update records',
       deleteRule: 'Controls who can delete records',
-      'options.manageRule': '(Auth collections only) Allow managing other users data',
+      authRule: '(Auth collections only) Extra condition to authenticate, e.g. verified = true. "" allows any record, null allows nobody',
+      manageRule: '(Auth collections only) Allow managing other users data',
     },
 
     rule_values: {
