@@ -6,14 +6,22 @@ import { createCollectionToolHandlers } from './tool-handlers/collections.js';
 import { createMetaToolHandlers } from './tool-handlers/meta.js';
 import { createRecordToolHandlers } from './tool-handlers/records.js';
 import type { ToolHandlerMap, ToolHandlers } from './tool-handlers/types.js';
-import { TOOL_DEFINITIONS, findToolDefinition, parseToolInput } from './tool-definitions.js';
+import {
+  TOOL_DEFINITIONS,
+  findToolDefinition,
+  isAllowedInReadOnlyMode,
+  parseToolInput,
+} from './tool-definitions.js';
 
 export class PocketBaseMCPServer {
   private readonly http: HttpClient;
   private readonly api: PocketBaseApi;
   private readonly toolHandlers: ToolHandlers;
 
-  constructor(baseUrl: string, auth?: AuthOptions) {
+  readonly readOnly: boolean;
+
+  constructor(baseUrl: string, auth?: AuthOptions, { readOnly = false } = {}) {
+    this.readOnly = readOnly;
     this.http = new HttpClient(baseUrl, auth);
     this.api = new PocketBaseApi(this.http);
     this.toolHandlers = this.createToolHandlers();
@@ -39,6 +47,10 @@ export class PocketBaseMCPServer {
     const definition = findToolDefinition(toolName);
     if (!definition) {
       throw new ValidationError(`Unknown tool: ${toolName}`);
+    }
+
+    if (this.readOnly && !isAllowedInReadOnlyMode(definition.name)) {
+      throw new ValidationError(`Tool ${toolName} is disabled because the server is in read-only mode`);
     }
 
     const handler = this.toolHandlers[definition.name] as (args: unknown) => Promise<unknown>;

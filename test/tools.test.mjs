@@ -275,12 +275,13 @@ test('collection schema tools expose concrete field object parameters', () => {
     'pattern',
     'autogeneratePattern',
     'onlyInt',
-    'noDecimal',
     'exceptDomains',
     'onlyDomains',
     'onCreate',
     'onUpdate',
     'values',
+    'minSelect',
+    'help',
     'maxSelect',
     'maxSize',
     'mimeTypes',
@@ -826,4 +827,37 @@ test('field schema reference uses the geoPoint type name PocketBase expects', as
   }
   assert.ok(types.geoPoint);
   assert.equal(types.geopoint, undefined);
+});
+
+test('read-only mode lists and runs only tools that cannot change data', async () => {
+  const names = getToolDefinitions({ readOnly: true }).map((tool) => tool.name).sort();
+  assert.deepEqual(names, [
+    'auth_admin',
+    'auth_user',
+    'get_auth_status',
+    'get_field_schema_reference',
+    'get_rules_reference',
+    'health',
+    'list_collections',
+    'list_records',
+    'logout',
+    'set_base_url',
+    'view_collection',
+    'view_record',
+  ]);
+
+  const server = new PocketBaseMCPServer('http://localhost:8090', undefined, { readOnly: true });
+  const calls = [];
+  server.http.request = async (method) => {
+    calls.push(method);
+    return {};
+  };
+
+  for (const { name } of getToolDefinitions().filter((tool) => !names.includes(tool.name))) {
+    await assert.rejects(() => server.callTool(name, {}), /read-only mode/);
+  }
+  assert.equal(calls.length, 0);
+
+  await server.callTool('view_record', { collection: 'posts', id: 'a' });
+  assert.deepEqual(calls, ['GET']);
 });

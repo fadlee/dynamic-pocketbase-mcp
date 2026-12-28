@@ -99,6 +99,10 @@ Automatic login stops as soon as you call `auth_admin`, `auth_user`, `logout`, o
 
 **Tools.** `auth_admin` or `auth_user`, then `get_auth_status`, then `logout`.
 
+## Read-only mode
+
+Set `POCKETBASE_READONLY=1` to let the AI inspect a server without changing it, for example in production. Tools that create, update, or delete collections or records are not listed, and calls to them are rejected. Authentication and `set_base_url` stay available. This is enforced by this MCP server only, so the credentials themselves keep their full permissions.
+
 ## Available tools
 
 ### Health and references
@@ -166,6 +170,7 @@ bun run build
 | `POCKETBASE_ADMIN_EMAIL` | No | Superuser email for automatic login (set together with password) |
 | `POCKETBASE_ADMIN_PASSWORD` | No | Superuser password for automatic login |
 | `POCKETBASE_TOKEN` | No | Pre-issued auth token sent with every request |
+| `POCKETBASE_READONLY` | No | Set to `1` to disable every tool that changes data or schema |
 
 Additional live-test environment variables:
 
