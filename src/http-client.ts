@@ -1,6 +1,7 @@
 import { ApiError, AuthError, ValidationError } from './errors.js';
 
 const REQUEST_TIMEOUT_MS = 30_000;
+const UPLOAD_TIMEOUT_MS = 300_000;
 const TOKEN_REFRESH_MARGIN_SECONDS = 60;
 const SUPERUSER_AUTH_ENDPOINT = '/api/collections/_superusers/auth-with-password';
 
@@ -111,7 +112,7 @@ export class HttpClient {
   async request<T = unknown>(
     method: string,
     endpoint: string,
-    data?: Record<string, unknown> | null,
+    data?: Record<string, unknown> | FormData | null,
     query?: Record<string, string | number>,
     useAuth = true,
     retryAuth = true
@@ -135,9 +136,10 @@ export class HttpClient {
       }
     }
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
+    // fetch sets the multipart boundary itself for FormData.
+    const isForm = data instanceof FormData;
+    const timeoutMs = isForm ? UPLOAD_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+    const headers: Record<string, string> = isForm ? {} : { 'Content-Type': 'application/json' };
 
     const sentToken = useAuth ? this.token : null;
     if (sentToken) {
@@ -147,11 +149,11 @@ export class HttpClient {
     const options: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     };
 
     if (data !== null && data !== undefined && ['POST', 'PATCH', 'PUT'].includes(method)) {
-      options.body = JSON.stringify(data);
+      options.body = isForm ? data : JSON.stringify(data);
     }
 
     let response: Response;
@@ -162,7 +164,7 @@ export class HttpClient {
     } catch (error) {
       const message =
         error instanceof Error && error.name === 'TimeoutError'
-          ? `timed out after ${REQUEST_TIMEOUT_MS}ms`
+          ? `timed out after ${timeoutMs}ms`
           : error instanceof Error
             ? error.message
             : String(error);

@@ -18,6 +18,7 @@ Many PocketBase MCP servers are static: they hardcode collection-specific behavi
 - Record CRUD with filters, sorting, pagination, and field selection
 - Superuser auth from environment variables with automatic token refresh, or session auth via tools (`auth_admin`, `auth_user`, `get_auth_status`, `logout`)
 - Transactional multi-record writes with `batch_records`
+- File uploads in `create_record` and `update_record`
 - Built-in references for field schema, schema patch examples, and rules syntax
 
 ## Installation
@@ -103,6 +104,21 @@ Automatic login stops as soon as you call `auth_admin`, `auth_user`, `logout`, o
 
 Set `POCKETBASE_READONLY=1` to let the AI inspect a server without changing it, for example in production. Tools that create, update, or delete collections or records are not listed, and calls to them are rejected. Authentication and `set_base_url` stay available. This is enforced by this MCP server only, so the credentials themselves keep their full permissions.
 
+## File uploads
+
+`create_record` and `update_record` accept `files`. Each entry names a `field` and gives one of `content` (text), `base64` (binary), or `path`:
+
+```json
+{
+  "collection": "posts",
+  "id": "RECORD_ID",
+  "data": {},
+  "files": [{ "field": "attachments+", "path": "report.pdf" }]
+}
+```
+
+`path` only works when `POCKETBASE_FILES_DIR` is set, and only for files inside that directory (relative paths start there). Put nothing secret in it: the model chooses which of those files to upload, and it can also change the server URL with `set_base_url`.
+
 ## Available tools
 
 ### Health and references
@@ -170,6 +186,7 @@ bun run build
 | `POCKETBASE_ADMIN_EMAIL` | No | Superuser email for automatic login (set together with password) |
 | `POCKETBASE_ADMIN_PASSWORD` | No | Superuser password for automatic login |
 | `POCKETBASE_TOKEN` | No | Pre-issued auth token sent with every request |
+| `POCKETBASE_FILES_DIR` | No | Directory whose files may be uploaded by path |
 | `POCKETBASE_READONLY` | No | Set to `1` to disable every tool that changes data or schema |
 
 Additional live-test environment variables:

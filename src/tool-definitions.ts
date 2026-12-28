@@ -1,4 +1,4 @@
-import type { Tool, ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+import type { Tool, ToolAnnotations } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { ValidationError } from './errors.js';
 
@@ -115,6 +115,30 @@ const COLLECTION_UPDATE_SHAPE = {
 const COLLECTION = nonEmptyString('Collection name or ID');
 const RECORD_ID = nonEmptyString('Record ID');
 const RECORD_DATA = z.record(z.string(), z.unknown());
+
+const FILES = z
+  .array(
+    z
+      .strictObject({
+        field: nonEmptyString('File field name; "field+" appends to the existing files'),
+        path: nonEmptyString('Local file path inside POCKETBASE_FILES_DIR').optional(),
+        content: z.string().optional().describe('Text content of the file'),
+        base64: z.string().optional().describe('Base64 content of a binary file'),
+        filename: nonEmptyString('File name (required with content or base64)').optional(),
+        type: z.string().optional().describe('MIME type'),
+      })
+      .superRefine((file, ctx) => {
+        const sources = [file.path, file.content, file.base64].filter((source) => source !== undefined);
+        if (sources.length !== 1) {
+          ctx.addIssue({ code: 'custom', message: 'needs exactly one of path, content, or base64' });
+        }
+        if (file.path === undefined && file.filename === undefined) {
+          ctx.addIssue({ code: 'custom', path: ['filename'], message: 'missing', params: { missing: true } });
+        }
+      })
+  )
+  .optional()
+  .describe('Files to upload into file fields');
 
 const READ_ONLY = { readOnlyHint: true } as const;
 const IDEMPOTENT_WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true } as const;
@@ -337,6 +361,7 @@ export const TOOL_DEFINITIONS = [
     input: z.strictObject({
       collection: COLLECTION,
       data: RECORD_DATA.describe('Record data (field values)'),
+      files: FILES,
       expand: z.string().optional().describe('Relations to expand in response'),
     }),
   }),
@@ -350,6 +375,7 @@ export const TOOL_DEFINITIONS = [
       data: RECORD_DATA.describe(
         'Record data to update. Modifiers: "field+" / "+field" append or prepend, "field-" removes (number, select, relation, file)'
       ),
+      files: FILES,
       expand: z.string().optional().describe('Relations to expand in response'),
     }),
   }),

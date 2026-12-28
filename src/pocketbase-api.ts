@@ -16,6 +16,7 @@ import type {
   ViewRecordArgs,
 } from './types.js';
 import { ValidationError } from './errors.js';
+import { buildRecordForm } from './files.js';
 import { HttpClient } from './http-client.js';
 
 interface PocketBaseAuthResponse {
@@ -33,7 +34,10 @@ const RECORD_RULES = ['listRule', 'viewRule', 'createRule', 'updateRule', 'delet
 const AUTH_RULES = ['authRule', 'manageRule'] as const;
 
 export class PocketBaseApi {
-  constructor(private readonly http: HttpClient) {}
+  constructor(
+    private readonly http: HttpClient,
+    private readonly filesDir?: string
+  ) {}
 
   private getTokenPreview(token: string | null): string | null {
     if (!token) {
@@ -278,7 +282,7 @@ export class PocketBaseApi {
   }
 
   async createRecord(args: CreateRecordArgs): Promise<PBRecord> {
-    const { collection, data, expand } = args;
+    const { collection, data, files, expand } = args;
     const query: Record<string, string | number> = {};
 
     if (expand) {
@@ -288,13 +292,13 @@ export class PocketBaseApi {
     return this.http.request<PBRecord>(
       'POST',
       `/api/collections/${encodeURIComponent(collection)}/records`,
-      data,
+      files?.length ? await buildRecordForm(data, files, this.filesDir) : data,
       query
     );
   }
 
   async updateRecord(args: UpdateRecordArgs): Promise<PBRecord> {
-    const { collection, id, data, expand } = args;
+    const { collection, id, data, files, expand } = args;
     const query: Record<string, string | number> = {};
 
     if (expand) {
@@ -304,7 +308,7 @@ export class PocketBaseApi {
     return this.http.request<PBRecord>(
       'PATCH',
       `/api/collections/${encodeURIComponent(collection)}/records/${encodeURIComponent(id)}`,
-      data,
+      files?.length ? await buildRecordForm(data, files, this.filesDir) : data,
       query
     );
   }

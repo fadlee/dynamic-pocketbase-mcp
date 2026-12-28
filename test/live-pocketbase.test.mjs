@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -253,6 +253,44 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
     });
     assert.equal(Array.isArray((await recovered.callTool('list_collections', {})).items), true);
     logStep('logged in again after the server rejected an unexpired token');
+
+    const filesCollection = `${testCollection}_files`;
+    await server.callTool('create_collection', {
+      name: filesCollection,
+      fields: [
+        { name: 'title', type: 'text' },
+        { name: 'docs', type: 'file', maxSelect: 5 },
+      ],
+    });
+    writeFileSync(path.join(dataDir, 'local.txt'), 'from disk');
+    const uploader = new PocketBaseMCPServer(
+      baseUrl,
+      { identity: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      { filesDir: dataDir }
+    );
+    const uploaded = await uploader.callTool('create_record', {
+      collection: filesCollection,
+      data: { title: 'with files' },
+      files: [
+        { field: 'docs', content: 'hello', filename: 'inline.txt' },
+        { field: 'docs', path: 'local.txt' },
+      ],
+    });
+    assert.equal(uploaded.title, 'with files');
+    assert.equal(uploaded.docs.length, 2);
+    const appended = await uploader.callTool('update_record', {
+      collection: filesCollection,
+      id: uploaded.id,
+      data: {},
+      files: [{ field: 'docs+', base64: Buffer.from('binary').toString('base64'), filename: 'third.bin' }],
+    });
+    assert.equal(appended.docs.length, 3);
+    const { token } = await server.http.request('POST', '/api/files/token');
+    const stored = appended.docs.find((name) => name.startsWith('local_'));
+    const download = await fetch(`${baseUrl}/api/files/${filesCollection}/${uploaded.id}/${stored}?token=${token}`);
+    assert.equal(await download.text(), 'from disk');
+    await server.callTool('delete_collection', { collection: filesCollection });
+    logStep('uploaded files inline and from disk, and appended one');
 
     await server.http.request('PATCH', '/api/settings', { batch: { enabled: true, maxRequests: 50 } });
     const batchCreate = await server.callTool('batch_records', {

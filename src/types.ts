@@ -1,3 +1,5 @@
+import type { FileUpload } from './files.js';
+
 export interface CollectionField {
   name: string;
   type: string;
@@ -104,6 +106,7 @@ export interface ViewRecordArgs {
 export interface CreateRecordArgs {
   collection: string;
   data: Record<string, unknown>;
+  files?: FileUpload[];
   expand?: string;
 }
 
@@ -111,6 +114,7 @@ export interface UpdateRecordArgs {
   collection: string;
   id: string;
   data: Record<string, unknown>;
+  files?: FileUpload[];
   expand?: string;
 }
 
