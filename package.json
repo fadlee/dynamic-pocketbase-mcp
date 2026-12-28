@@ -1,6 +1,6 @@
 {
   "name": "dynamic-pocketbase-mcp",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Dynamic PocketBase MCP server for AI clients",
   "type": "module",
   "bin": {
