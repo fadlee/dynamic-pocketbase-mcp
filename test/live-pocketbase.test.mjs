@@ -319,6 +319,24 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
     assert.deepEqual(batchDelete.results.map((result) => result.status), [204, 204]);
     logStep('created and deleted records with batch_records; verified skipTotal');
 
+    await assert.rejects(() => server.callTool('list_records', { collection: testCollection, filter: 'bad~~' }));
+    // PocketBase writes logs in batches every few seconds.
+    let logs;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      logs = await server.callTool('list_logs', {
+        filter: `data.status = 400 && data.url ~ "${testCollection}/records"`,
+      });
+      if (logs.items.length > 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.equal(logs.items.length, 1);
+    assert.match(logs.items[0].data.details, /invalid sign operator/);
+    assert.equal((await server.callTool('view_log', { id: logs.items[0].id })).id, logs.items[0].id);
+    const downloadLogs = await server.callTool('list_logs', { filter: 'data.url ~ "?token="' });
+    assert.equal(downloadLogs.items.length > 0, true);
+    assert.equal(JSON.stringify(downloadLogs).includes(token), false);
+    logStep('found a failed request in the server logs, with file tokens redacted');
+
     const resource = await server.readResource(`pocketbase://collection/${testCollection}`);
     assert.match(resource.text, new RegExp(testCollection));
     logStep('validated collection resource read');

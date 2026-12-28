@@ -8,8 +8,10 @@ import type {
   CreateRecordArgs,
   HealthResponse,
   ListCollectionsArgs,
+  ListLogsArgs,
   ListRecordsArgs,
   ListResult,
+  LogEntry,
   PBRecord,
   UpdateRecordArgs,
   UpdateRulesArgs,
@@ -32,6 +34,13 @@ const DEFAULT_COLLECTION_SYSTEM_FIELDS: ReadonlyArray<CollectionField> = [
 
 const RECORD_RULES = ['listRule', 'viewRule', 'createRule', 'updateRule', 'deleteRule'] as const;
 const AUTH_RULES = ['authRule', 'manageRule'] as const;
+
+// Logged URLs keep their query string, which can hold file tokens.
+function redactTokens<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), (_key, item) =>
+    typeof item === 'string' ? item.replace(/([?&]token=)[^&#\s]+/gi, '$1[redacted]') : item
+  );
+}
 
 export class PocketBaseApi {
   constructor(
@@ -347,6 +356,26 @@ export class PocketBaseApi {
         body: response.body ?? null,
       })),
     };
+  }
+
+  async listLogs(args: ListLogsArgs): Promise<ListResult<LogEntry>> {
+    const query: Record<string, string | number> = { sort: '-created' };
+
+    for (const key of ['page', 'perPage', 'sort', 'filter', 'fields'] as const) {
+      if (args[key] !== undefined && args[key] !== '') {
+        query[key] = args[key];
+      }
+    }
+
+    if (args.skipTotal) {
+      query.skipTotal = 1;
+    }
+
+    return redactTokens(await this.http.request<ListResult<LogEntry>>('GET', '/api/logs', null, query));
+  }
+
+  async viewLog(id: string): Promise<LogEntry> {
+    return redactTokens(await this.http.request<LogEntry>('GET', `/api/logs/${encodeURIComponent(id)}`));
   }
 
   async listResources(): Promise<

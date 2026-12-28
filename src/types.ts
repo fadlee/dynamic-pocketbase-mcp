@@ -91,6 +91,23 @@ export interface ListRecordsArgs {
   skipTotal?: boolean;
 }
 
+export interface LogEntry {
+  id: string;
+  created: string;
+  level: number;
+  message: string;
+  data: Record<string, unknown>;
+}
+
+export interface ListLogsArgs {
+  page?: number;
+  perPage?: number;
+  sort?: string;
+  filter?: string;
+  fields?: string;
+  skipTotal?: boolean;
+}
+
 export interface ListCollectionsArgs {
   page?: number;
   perPage?: number;

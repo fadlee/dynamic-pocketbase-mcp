@@ -418,6 +418,31 @@ export const TOOL_DEFINITIONS = [
     description: 'Delete a record',
     input: z.strictObject({ collection: COLLECTION, id: RECORD_ID }),
   }),
+  defineTool({
+    name: 'list_logs',
+    annotations: READ_ONLY,
+    description:
+      'List PocketBase server logs, newest first (superuser only). Use this to find out why a request failed: data.error and data.details hold the cause. New entries can take a few seconds to appear.',
+    input: z.strictObject({
+      page: z.int().optional().describe('Page number (default: 1)'),
+      perPage: z.int().optional().describe('Logs per page (default: 30, max: 500)'),
+      sort: z.string().optional().describe('Sort field(s), prefix with - for DESC (default: -created)'),
+      filter: z
+        .string()
+        .optional()
+        .describe(
+          'Filter expression on id, created, level (-4 debug, 0 info, 4 warn, 8 error), message, or data.* (e.g., data.status>=400 && data.url~"/api/collections/posts")'
+        ),
+      fields: z.string().optional().describe('Comma-separated fields to return (e.g., id,created,message,data.status)'),
+      skipTotal: z.boolean().optional().describe('Skip counting totalItems/totalPages (returned as -1)'),
+    }),
+  }),
+  defineTool({
+    name: 'view_log',
+    annotations: READ_ONLY,
+    description: 'View a single PocketBase server log entry by ID (superuser only)',
+    input: z.strictObject({ id: nonEmptyString('Log ID') }),
+  }),
 ] as const;
 
 type ToolDefinition = (typeof TOOL_DEFINITIONS)[number];
