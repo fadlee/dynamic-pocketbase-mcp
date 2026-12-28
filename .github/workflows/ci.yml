@@ -30,6 +30,11 @@ jobs:
 
   live:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Last release on GitHub, and the newest tested release on the new host.
+        pocketbase-version: ['0.40.6', '0.43.3']
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -47,3 +52,5 @@ jobs:
 
       - name: Run live PocketBase integration test
         run: bun run test:live
+        env:
+          POCKETBASE_VERSION: ${{ matrix.pocketbase-version }}

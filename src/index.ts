@@ -25,11 +25,23 @@ if (Boolean(POCKETBASE_ADMIN_EMAIL) !== Boolean(POCKETBASE_ADMIN_PASSWORD)) {
   process.exit(1);
 }
 
-const pbServer = new PocketBaseMCPServer(POCKETBASE_URL, {
-  token: POCKETBASE_TOKEN,
-  identity: POCKETBASE_ADMIN_EMAIL,
-  password: POCKETBASE_ADMIN_PASSWORD,
-});
+// Fail on unknown values, so that a typo never leaves writes enabled.
+const readOnlyValue = (process.env.POCKETBASE_READONLY || 'false').toLowerCase();
+if (!['1', 'true', '0', 'false'].includes(readOnlyValue)) {
+  console.error('POCKETBASE_READONLY must be 1, true, 0, or false');
+  process.exit(1);
+}
+const readOnly = readOnlyValue === '1' || readOnlyValue === 'true';
+
+const pbServer = new PocketBaseMCPServer(
+  POCKETBASE_URL,
+  {
+    token: POCKETBASE_TOKEN,
+    identity: POCKETBASE_ADMIN_EMAIL,
+    password: POCKETBASE_ADMIN_PASSWORD,
+  },
+  { readOnly }
+);
 
 const mcpServer = new McpServer(
   {
@@ -48,7 +60,7 @@ const server = mcpServer.server;
 
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   return {
-    tools: getToolDefinitions(),
+    tools: getToolDefinitions({ readOnly }),
   };
 });
 

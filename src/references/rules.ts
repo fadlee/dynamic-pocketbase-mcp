@@ -121,7 +121,18 @@ export function getRulesReference() {
       '@yearEnd': 'End of current year',
     },
 
+    record_data_modifiers: {
+      description: 'Keys for create_record/update_record data, not for filters',
+      'field+': 'Add to a number, or append to select/relation/file, e.g. {"tags+": "news"}',
+      '+field': 'Prepend to select/relation/file',
+      'field-': 'Subtract from a number, or remove from select/relation/file',
+    },
+
     functions: {
+      'strftime(format, time-value, modifiers...)': {
+        description: 'Format a datetime like the SQLite strftime function (PocketBase v0.36+)',
+        example: "strftime('%Y-%m', created) = '2026-01'",
+      },
       'geoDistance(lonA, latA, lonB, latB)': {
         description: 'Calculate Haversine distance between 2 points in kilometres',
         example: 'geoDistance(address.lon, address.lat, 23.32, 42.69) < 25',

@@ -76,7 +76,7 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
   const testCollection = `${TEST_COLLECTION_PREFIX}_${suffix}`;
   const authCollection = `${AUTH_COLLECTION_PREFIX}_${suffix}`;
   const relationCollection = `${REL_COLLECTION_PREFIX}_${suffix}`;
-  const wrapperArgs = ['-y', '@fadlee/pocketbase-bin'];
+  const wrapperArgs = ['-y', '@fadlee/pocketbase-bin@1.1.0'];
 
   logStep(`temp dir: ${dataDir}`);
   logStep(`collections: ${testCollection}, ${relationCollection}, ${authCollection}`);
@@ -92,6 +92,12 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
 
   if (!existsSync(binaryPath)) {
     throw new Error('PocketBase binary was not provisioned in the live test directory');
+  }
+
+  const version = execFileSync(binaryPath, ['--version'], { encoding: 'utf8' }).trim();
+  logStep(version);
+  if (process.env.POCKETBASE_VERSION) {
+    assert.equal(version, `pocketbase version ${process.env.POCKETBASE_VERSION}`);
   }
 
   execFileSync(
@@ -444,18 +450,10 @@ test('live PocketBase flow exercises real server', { skip: !RUN_LIVE, timeout: 1
     if (pocketbaseProcess.exitCode === null) {
       pocketbaseProcess.kill('SIGTERM');
 
-      await Promise.race([
-        once(pocketbaseProcess, 'exit'),
-        new Promise((resolve) => setTimeout(resolve, 5000)).then(() => {
-          if (pocketbaseProcess.exitCode === null) {
-            pocketbaseProcess.kill('SIGKILL');
-          }
-        }),
-      ]);
-
-      if (pocketbaseProcess.exitCode === null) {
-        await once(pocketbaseProcess, 'exit');
-      }
+      const exited = once(pocketbaseProcess, 'exit');
+      const forceKill = setTimeout(() => pocketbaseProcess.kill('SIGKILL'), 5000);
+      await exited;
+      clearTimeout(forceKill);
     }
 
     rmSync(dataDir, { recursive: true, force: true });

@@ -23,12 +23,13 @@ const FIELD_OPTIONS_SHAPE = {
   pattern: z.string().optional().describe('Regex pattern validation for text fields'),
   autogeneratePattern: z.string().optional().describe('Auto-generate pattern for text fields'),
   onlyInt: z.boolean().optional().describe('Allow only integers for number fields'),
-  noDecimal: z.boolean().optional().describe('Disallow decimal places for number fields'),
   exceptDomains: stringArray('Blocked email domains'),
   onlyDomains: stringArray('Allowed email domains'),
   onCreate: z.boolean().optional().describe('Auto-set autodate field on record create'),
   onUpdate: z.boolean().optional().describe('Auto-set autodate field on record update'),
   values: stringArray('Allowed select values'),
+  minSelect: z.number().optional().describe('Minimum selected relations'),
+  help: z.string().optional().describe('Help text shown in the dashboard'),
   maxSelect: z.number().optional().describe('Maximum selected options, files, or relations'),
   maxSize: z.number().optional().describe('Maximum file size in bytes'),
   mimeTypes: stringArray('Allowed file MIME types'),
@@ -346,7 +347,9 @@ export const TOOL_DEFINITIONS = [
     input: z.strictObject({
       collection: COLLECTION,
       id: RECORD_ID,
-      data: RECORD_DATA.describe('Record data to update'),
+      data: RECORD_DATA.describe(
+        'Record data to update. Modifiers: "field+" / "+field" append or prepend, "field-" removes (number, select, relation, file)'
+      ),
       expand: z.string().optional().describe('Relations to expand in response'),
     }),
   }),
@@ -420,8 +423,16 @@ const MCP_TOOLS: Tool[] = TOOL_DEFINITIONS.map((tool) => ({
   inputSchema: toInputSchema(tool.input),
 }));
 
-export function getToolDefinitions(): Tool[] {
-  return MCP_TOOLS;
+// These only change the MCP session, never data on the PocketBase server.
+const SESSION_TOOLS: ReadonlySet<string> = new Set(['set_base_url', 'auth_admin', 'auth_user', 'logout']);
+
+export function isAllowedInReadOnlyMode(name: string): boolean {
+  const tool = findToolDefinition(name);
+  return tool !== undefined && (tool.annotations.readOnlyHint === true || SESSION_TOOLS.has(name));
+}
+
+export function getToolDefinitions({ readOnly = false } = {}): Tool[] {
+  return readOnly ? MCP_TOOLS.filter((tool) => isAllowedInReadOnlyMode(tool.name)) : MCP_TOOLS;
 }
 
 const EXPECTED_LABELS: Record<string, string> = {

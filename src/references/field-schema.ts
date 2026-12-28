@@ -12,6 +12,7 @@ export function getFieldSchemaReference() {
       hidden: 'boolean - Hide from API response',
       presentable: 'boolean - Show in relation preview labels',
       system: 'boolean - Prevents renaming/deletion',
+      help: 'string - Help text shown in the dashboard',
     },
     field_types: {
       text: {
@@ -35,7 +36,6 @@ export function getFieldSchemaReference() {
           min: 'number - Minimum value',
           max: 'number - Maximum value',
           onlyInt: 'boolean - Allow only integers',
-          noDecimal: 'boolean - No decimal places',
         },
         example: { name: 'price', type: 'number', required: true, min: 0 },
       },
@@ -104,6 +104,7 @@ export function getFieldSchemaReference() {
         description: 'References records from other collections. Zero default: "" or []',
         options: {
           collectionId: 'string (REQUIRED) - Target collection ID',
+          minSelect: 'number - Minimum related records (0 = no minimum)',
           maxSelect: 'number - 1 for single, 2+ for multiple (default: 1)',
           cascadeDelete: 'boolean - Delete when related record deleted',
         },
