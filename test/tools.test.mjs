@@ -839,10 +839,12 @@ test('read-only mode lists and runs only tools that cannot change data', async (
     'get_rules_reference',
     'health',
     'list_collections',
+    'list_logs',
     'list_records',
     'logout',
     'set_base_url',
     'view_collection',
+    'view_log',
     'view_record',
   ]);
 
@@ -860,4 +862,42 @@ test('read-only mode lists and runs only tools that cannot change data', async (
 
   await server.callTool('view_record', { collection: 'posts', id: 'a' });
   assert.deepEqual(calls, ['GET']);
+});
+
+test('list_logs sorts newest first by default and forwards options', async () => {
+  const server = new PocketBaseMCPServer('http://localhost:8090');
+  const calls = [];
+  server.http.request = async (method, endpoint, _data, query) => {
+    calls.push({ method, endpoint, query });
+    return { items: [] };
+  };
+
+  await server.callTool('list_logs', {});
+  await server.callTool('list_logs', { sort: 'created', filter: 'data.status>=400', perPage: 5, skipTotal: true });
+  assert.deepEqual(calls, [
+    { method: 'GET', endpoint: '/api/logs', query: { sort: '-created' } },
+    {
+      method: 'GET',
+      endpoint: '/api/logs',
+      query: { sort: 'created', filter: 'data.status>=400', perPage: 5, skipTotal: 1 },
+    },
+  ]);
+});
+
+test('log tools redact tokens in logged URLs', async () => {
+  const server = new PocketBaseMCPServer('http://localhost:8090');
+  const url = '/api/files/a/b/c.txt?token=SECRET&thumb=1';
+  const log = { id: 'a/b', level: 0, message: `GET ${url}`, data: { url, status: 200 } };
+  const endpoints = [];
+  server.http.request = async (_method, endpoint) => {
+    endpoints.push(endpoint);
+    return endpoint === '/api/logs' ? { items: [log] } : log;
+  };
+
+  const redactedUrl = '/api/files/a/b/c.txt?token=[redacted]&thumb=1';
+  const expected = { ...log, message: `GET ${redactedUrl}`, data: { url: redactedUrl, status: 200 } };
+  assert.deepEqual((await server.callTool('list_logs', {})).items, [expected]);
+  assert.deepEqual(await server.callTool('view_log', { id: 'a/b' }), expected);
+  assert.deepEqual(endpoints, ['/api/logs', '/api/logs/a%2Fb']);
+  await assert.rejects(() => server.callTool('view_log', {}), /Missing required parameter: id/);
 });

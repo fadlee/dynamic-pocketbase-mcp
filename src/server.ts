@@ -3,6 +3,7 @@ import { HttpClient, type AuthOptions } from './http-client.js';
 import { PocketBaseApi } from './pocketbase-api.js';
 import { createAuthToolHandlers } from './tool-handlers/auth.js';
 import { createCollectionToolHandlers } from './tool-handlers/collections.js';
+import { createLogToolHandlers } from './tool-handlers/logs.js';
 import { createMetaToolHandlers } from './tool-handlers/meta.js';
 import { createRecordToolHandlers } from './tool-handlers/records.js';
 import type { ToolHandlerMap, ToolHandlers } from './tool-handlers/types.js';
@@ -38,6 +39,7 @@ export class PocketBaseMCPServer {
       ...createAuthToolHandlers({ api: this.api }),
       ...createCollectionToolHandlers({ api: this.api }),
       ...createRecordToolHandlers({ api: this.api }),
+      ...createLogToolHandlers({ api: this.api }),
     };
 
     const missing = TOOL_DEFINITIONS.map((tool) => tool.name).filter((name) => !handlers[name]);

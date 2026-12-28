@@ -13,12 +13,13 @@ Many PocketBase MCP servers are static: they hardcode collection-specific behavi
 
 ## Features
 
-- 20 MCP tools for health, auth, collections, rules, and records
+- 22 MCP tools for health, auth, collections, rules, records, and logs
 - Collection lifecycle operations (create, update, delete, inspect)
 - Record CRUD with filters, sorting, pagination, and field selection
 - Superuser auth from environment variables with automatic token refresh, or session auth via tools (`auth_admin`, `auth_user`, `get_auth_status`, `logout`)
 - Transactional multi-record writes with `batch_records`
 - File uploads in `create_record` and `update_record`
+- Server log access to find out why requests fail
 - Built-in references for field schema, schema patch examples, and rules syntax
 
 ## Installation
@@ -148,6 +149,11 @@ Set `POCKETBASE_READONLY=1` to let the AI inspect a server without changing it, 
 - `update_record` - Update existing record
 - `delete_record` - Delete record
 - `batch_records` - Create/update/upsert/delete multiple records in one transaction (requires Batch API enabled in PocketBase settings)
+
+### Logs
+Both need superuser authentication and also work in read-only mode. Logs can contain IP addresses and full request URLs; `token` values in URLs are redacted.
+- `list_logs` - List/search server logs, newest first (e.g. filter `data.status>=400`)
+- `view_log` - View single log entry by ID
 
 ## Development
 
