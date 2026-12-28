@@ -13,6 +13,11 @@ import {
   parseToolInput,
 } from './tool-definitions.js';
 
+export interface ServerOptions {
+  readOnly?: boolean;
+  filesDir?: string;
+}
+
 export class PocketBaseMCPServer {
   private readonly http: HttpClient;
   private readonly api: PocketBaseApi;
@@ -20,10 +25,10 @@ export class PocketBaseMCPServer {
 
   readonly readOnly: boolean;
 
-  constructor(baseUrl: string, auth?: AuthOptions, { readOnly = false } = {}) {
+  constructor(baseUrl: string, auth?: AuthOptions, { readOnly = false, filesDir }: ServerOptions = {}) {
     this.readOnly = readOnly;
     this.http = new HttpClient(baseUrl, auth);
-    this.api = new PocketBaseApi(this.http);
+    this.api = new PocketBaseApi(this.http, filesDir);
     this.toolHandlers = this.createToolHandlers();
   }
 
