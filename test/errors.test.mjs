@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { AuthError, ValidationError, serializeError } from '../dist/errors.js';
 import { HttpClient } from '../dist/http-client.js';
+import { PocketBaseMCPServer } from '../dist/server.js';
 
 test('serializeError keeps structured metadata', () => {
   const error = new ValidationError('Invalid payload', {
@@ -143,6 +144,88 @@ test('HttpClient stops auto-auth after logout or base URL change', async () => {
 
     await client.request('GET', '/api/collections');
     assert.deepEqual(calls, [{ endpoint: '/api/collections', authorization: undefined }]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+// Accepts only validToken, like PocketBase does since v0.42.
+function mockFetchRequiring(validToken, loginToken = validToken) {
+  const calls = [];
+  globalThis.fetch = async (url, options) => {
+    const endpoint = new URL(url).pathname;
+    const authorization = options.headers.Authorization;
+    calls.push({ endpoint, authorization });
+    if (endpoint.endsWith('/auth-with-password')) {
+      return new Response(JSON.stringify({ token: loginToken }), { status: 200 });
+    }
+    if (authorization && authorization !== validToken) {
+      return new Response(JSON.stringify({ message: 'Missing or invalid authentication.' }), { status: 401 });
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  };
+  return calls;
+}
+
+test('HttpClient logs in again once when an unexpired token is rejected', async () => {
+  const originalFetch = globalThis.fetch;
+  const revoked = makeJwt(3600);
+  const fresh = makeJwt(7200);
+  const calls = mockFetchRequiring(fresh);
+
+  try {
+    const client = new HttpClient('http://localhost:8090', { token: revoked, identity: 'a@b.c', password: 'secret' });
+    const results = await Promise.all([
+      client.request('GET', '/api/collections'),
+      client.request('GET', '/api/settings'),
+    ]);
+
+    assert.deepEqual(results, [{ ok: true }, { ok: true }]);
+    assert.equal(calls.filter((call) => call.endpoint.endsWith('/auth-with-password')).length, 1);
+    assert.equal(client.getToken(), fresh);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('HttpClient does not loop when the new token is rejected too', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = mockFetchRequiring('never-issued', makeJwt(7200));
+
+  try {
+    const client = new HttpClient('http://localhost:8090', {
+      token: makeJwt(3600),
+      identity: 'a@b.c',
+      password: 'secret',
+    });
+    await assert.rejects(() => client.request('GET', '/api/collections'), { statusCode: 401 });
+    assert.equal(calls.length, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('HttpClient reports a rejected token when it has no credentials', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = mockFetchRequiring('other');
+
+  try {
+    const client = new HttpClient('http://localhost:8090', { token: makeJwt(3600) });
+    await assert.rejects(() => client.request('GET', '/api/collections'), { statusCode: 401 });
+    assert.equal(calls.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('health works with a rejected token', async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = mockFetchRequiring('other');
+
+  try {
+    const server = new PocketBaseMCPServer('http://localhost:8090', { token: makeJwt(3600) });
+    assert.deepEqual(await server.callTool('health', {}), { ok: true });
+    assert.deepEqual(calls, [{ endpoint: '/api/health', authorization: undefined }]);
   } finally {
     globalThis.fetch = originalFetch;
   }

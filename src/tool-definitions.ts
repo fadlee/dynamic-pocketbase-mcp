@@ -9,6 +9,7 @@ const ruleString = (description: string) => z.string().nullable().optional().des
 
 const stringArray = (description: string) => z.array(z.string()).optional().describe(description);
 
+// Not strict: some clients send a placeholder argument to tools without parameters.
 const NO_ARGS = z.object({});
 
 const FIELD_OPTIONS_SHAPE = {
@@ -66,6 +67,37 @@ const RULES_SHAPE = {
   deleteRule: ruleString('Delete API rule'),
 };
 
+const AUTH_RULES_SHAPE = {
+  authRule: ruleString(
+    'Auth collections only: extra condition to authenticate, e.g. verified = true (""=any record, null=nobody)'
+  ),
+  manageRule: ruleString('Auth collections only: who can fully manage other auth records (null=superusers only)'),
+};
+
+const authOption = (description?: string) => {
+  const option = z.record(z.string(), z.unknown()).optional();
+  return description ? option.describe(description) : option;
+};
+
+const AUTH_OPTIONS_SHAPE = {
+  ...AUTH_RULES_SHAPE,
+  passwordAuth: authOption('Auth collections only: {enabled, identityFields}'),
+  oauth2: authOption('Auth collections only: {enabled, providers, mappedFields}'),
+  otp: authOption('Auth collections only: {enabled, duration, length}'),
+  mfa: authOption('Auth collections only: {enabled, duration, rule}'),
+  authAlert: authOption(),
+  authToken: authOption(),
+  passwordResetToken: authOption(),
+  emailChangeToken: authOption(),
+  verificationToken: authOption(),
+  fileToken: authOption(),
+  verificationTemplate: authOption(),
+  resetPasswordTemplate: authOption(),
+  confirmEmailChangeTemplate: authOption(),
+};
+
+const VIEW_QUERY = z.string().optional().describe('View collections only: SQL SELECT that defines the view');
+
 const COLLECTION_UPDATE_SHAPE = {
   fields: z
     .array(COLLECTION_FIELD)
@@ -108,7 +140,7 @@ export const TOOL_DEFINITIONS = [
     name: 'set_base_url',
     annotations: IDEMPOTENT_WRITE,
     description: 'Set PocketBase server URL for this MCP session and clear auth token',
-    input: z.object({
+    input: z.strictObject({
       url: nonEmptyString('PocketBase base URL (http or https)'),
     }),
   }),
@@ -116,7 +148,7 @@ export const TOOL_DEFINITIONS = [
     name: 'auth_admin',
     annotations: IDEMPOTENT_WRITE,
     description: 'Authenticate as PocketBase admin/superuser',
-    input: z.object({
+    input: z.strictObject({
       identity: nonEmptyString('Superuser email/identity'),
       password: nonEmptyString('Superuser password'),
     }),
@@ -125,7 +157,7 @@ export const TOOL_DEFINITIONS = [
     name: 'auth_user',
     annotations: IDEMPOTENT_WRITE,
     description: 'Authenticate as PocketBase auth collection user',
-    input: z.object({
+    input: z.strictObject({
       collection: nonEmptyString('Auth collection name or ID'),
       identity: nonEmptyString('User email or username'),
       password: nonEmptyString('User password'),
@@ -147,7 +179,7 @@ export const TOOL_DEFINITIONS = [
     name: 'list_collections',
     annotations: READ_ONLY,
     description: 'List all collections with optional pagination',
-    input: z.object({
+    input: z.strictObject({
       page: z.int().optional().describe('Page number (default: 1)'),
       perPage: z.int().optional().describe('Collections per page (default: 30, max: 500)'),
     }),
@@ -156,7 +188,7 @@ export const TOOL_DEFINITIONS = [
     name: 'view_collection',
     annotations: READ_ONLY,
     description: 'View a collection by name or ID',
-    input: z.object({ collection: COLLECTION }),
+    input: z.strictObject({ collection: COLLECTION }),
   }),
   defineTool({
     name: 'get_field_schema_reference',
@@ -169,22 +201,44 @@ export const TOOL_DEFINITIONS = [
     name: 'create_collection',
     annotations: ADDITIVE_WRITE,
     description:
-      'Create a new collection. Call get_field_schema_reference first to see correct field syntax. For base/auth collections, created and updated autodate system fields are auto-added unless you provide them.',
-    input: z.object({
-      name: nonEmptyString('Collection name'),
-      type: z.enum(['base', 'auth', 'view']).optional().describe('Collection type: base, auth, or view'),
-      fields: z.array(COLLECTION_FIELD).describe('Array of field definitions'),
-      ...RULES_SHAPE,
-      indexes: INDEXES.optional().describe('SQL index definitions'),
-    }),
+      'Create a new collection. Call get_field_schema_reference first to see correct field syntax. For base/auth collections, created and updated autodate fields are auto-added unless you provide them.',
+    input: z
+      .strictObject({
+        name: nonEmptyString('Collection name'),
+        type: z.enum(['base', 'auth', 'view']).optional().describe('Collection type: base, auth, or view'),
+        fields: z
+          .array(COLLECTION_FIELD)
+          .optional()
+          .describe('Array of field definitions (required for base and auth; views get theirs from viewQuery)'),
+        viewQuery: VIEW_QUERY,
+        ...RULES_SHAPE,
+        ...AUTH_OPTIONS_SHAPE,
+        indexes: INDEXES.optional().describe('SQL index definitions'),
+      })
+      .superRefine((collection, ctx) => {
+        const type = collection.type ?? 'base';
+        const required = type === 'view' ? 'viewQuery' : 'fields';
+        if (collection[required] === undefined) {
+          ctx.addIssue({ code: 'custom', path: [required], message: 'missing', params: { missing: true } });
+        }
+        // PocketBase ignores options of another collection type, so report them here.
+        if (type !== 'view' && collection.viewQuery !== undefined) {
+          ctx.addIssue({ code: 'custom', path: ['viewQuery'], message: 'only applies to view collections' });
+        }
+        for (const key of Object.keys(AUTH_OPTIONS_SHAPE) as Array<keyof typeof AUTH_OPTIONS_SHAPE>) {
+          if (type !== 'auth' && collection[key] !== undefined) {
+            ctx.addIssue({ code: 'custom', path: [key], message: 'only applies to auth collections' });
+          }
+        }
+      }),
   }),
   defineTool({
     name: 'update_collection',
     annotations: DESTRUCTIVE_WRITE,
     description:
       'Update an existing collection. Partial updates are allowed for collection properties. You may either send a full fields array, or let the MCP server merge schema patches via fieldUpdates/removeFields before sending the final fields array to PocketBase. Call get_field_schema_reference for concrete patch examples.',
-    // Loose: any other top-level property is forwarded to PocketBase as collection data.
-    input: z.looseObject({
+    // Only data is loose: it forwards any property to PocketBase as is.
+    input: z.strictObject({
       collection: COLLECTION,
       data: z
         .looseObject(COLLECTION_UPDATE_SHAPE)
@@ -204,14 +258,17 @@ export const TOOL_DEFINITIONS = [
         .describe(
           'Optional field names to remove. MCP removes them from the current schema before sending the final full fields array to PocketBase.'
         ),
+      name: nonEmptyString('New collection name').optional(),
+      viewQuery: VIEW_QUERY,
       ...COLLECTION_UPDATE_SHAPE,
+      ...AUTH_OPTIONS_SHAPE,
     }),
   }),
   defineTool({
     name: 'delete_collection',
     annotations: DESTRUCTIVE_WRITE,
     description: 'Delete a collection',
-    input: z.object({ collection: COLLECTION }),
+    input: z.strictObject({ collection: COLLECTION }),
   }),
   defineTool({
     name: 'get_rules_reference',
@@ -225,20 +282,21 @@ export const TOOL_DEFINITIONS = [
     annotations: IDEMPOTENT_WRITE,
     description:
       'Update collection API rules (access control). Call get_rules_reference first for syntax. Use null for admin-only, "" for public, or filter expression.',
-    input: z.object({
+    input: z.strictObject({
       collection: COLLECTION,
       listRule: ruleString('Rule for listing records. null=admin only, ""=public, or filter expression'),
       viewRule: ruleString('Rule for viewing single record'),
       createRule: ruleString('Rule for creating records'),
       updateRule: ruleString('Rule for updating records'),
       deleteRule: ruleString('Rule for deleting records'),
+      ...AUTH_RULES_SHAPE,
     }),
   }),
   defineTool({
     name: 'list_records',
     annotations: READ_ONLY,
     description: 'List records from a collection with optional filtering, sorting, and pagination',
-    input: z.object({
+    input: z.strictObject({
       collection: COLLECTION,
       page: z.int().optional().describe('Page number (default: 1)'),
       perPage: z.int().optional().describe('Records per page (default: 30, max: 500)'),
@@ -264,7 +322,7 @@ export const TOOL_DEFINITIONS = [
     name: 'view_record',
     annotations: READ_ONLY,
     description: 'View a single record by ID',
-    input: z.object({
+    input: z.strictObject({
       collection: COLLECTION,
       id: RECORD_ID,
       expand: z.string().optional().describe('Relations to expand'),
@@ -275,7 +333,7 @@ export const TOOL_DEFINITIONS = [
     name: 'create_record',
     annotations: ADDITIVE_WRITE,
     description: 'Create a new record in a collection',
-    input: z.object({
+    input: z.strictObject({
       collection: COLLECTION,
       data: RECORD_DATA.describe('Record data (field values)'),
       expand: z.string().optional().describe('Relations to expand in response'),
@@ -285,7 +343,7 @@ export const TOOL_DEFINITIONS = [
     name: 'update_record',
     annotations: DESTRUCTIVE_WRITE,
     description: 'Update an existing record',
-    input: z.object({
+    input: z.strictObject({
       collection: COLLECTION,
       id: RECORD_ID,
       data: RECORD_DATA.describe('Record data to update'),
@@ -297,11 +355,11 @@ export const TOOL_DEFINITIONS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
     description:
       'Create, update, upsert, or delete multiple records in one transaction (all succeed or all are rolled back). Requires the Batch API to be enabled in PocketBase settings (Settings > Application > Batch API).',
-    input: z.object({
+    input: z.strictObject({
       requests: z
         .array(
           z
-            .object({
+            .strictObject({
               action: z
                 .enum(['create', 'update', 'upsert', 'delete'])
                 .describe('upsert creates the record, or updates it when data.id already exists'),
@@ -329,7 +387,7 @@ export const TOOL_DEFINITIONS = [
     name: 'delete_record',
     annotations: DESTRUCTIVE_WRITE,
     description: 'Delete a record',
-    input: z.object({ collection: COLLECTION, id: RECORD_ID }),
+    input: z.strictObject({ collection: COLLECTION, id: RECORD_ID }),
   }),
 ] as const;
 
@@ -390,6 +448,9 @@ function formatIssue(issue: z.core.$ZodIssue): string {
     (issue.code === 'custom' && issue.params?.missing)
   ) {
     return `Missing required parameter: ${path}`;
+  }
+  if (issue.code === 'unrecognized_keys') {
+    return issue.keys.map((key) => `Unknown parameter: ${formatPath([...issue.path, key])}`).join('; ');
   }
   if (issue.code === 'invalid_type') {
     return `Invalid parameter: ${path} must be ${EXPECTED_LABELS[issue.expected] ?? issue.expected}`;

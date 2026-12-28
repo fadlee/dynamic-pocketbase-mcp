@@ -113,7 +113,8 @@ export class HttpClient {
     endpoint: string,
     data?: Record<string, unknown> | null,
     query?: Record<string, string | number>,
-    useAuth = true
+    useAuth = true,
+    retryAuth = true
   ): Promise<T> {
     if (useAuth) {
       await this.ensureAuth();
@@ -138,8 +139,9 @@ export class HttpClient {
       'Content-Type': 'application/json',
     };
 
-    if (useAuth && this.token) {
-      headers['Authorization'] = this.token;
+    const sentToken = useAuth ? this.token : null;
+    if (sentToken) {
+      headers['Authorization'] = sentToken;
     }
 
     const options: RequestInit = {
@@ -165,6 +167,15 @@ export class HttpClient {
             ? error.message
             : String(error);
       throw new ApiError(`Request failed: ${message}`, { details: { method, endpoint } });
+    }
+
+    // The token can be revoked before it expires (e.g. password change), so log in again once.
+    if (response.status === 401 && sentToken && retryAuth && this.credentials) {
+      // A parallel request may already have replaced the rejected token.
+      if (this.token === sentToken) {
+        this.token = null;
+      }
+      return this.request<T>(method, endpoint, data, query, useAuth, false);
     }
 
     let decoded: T | { message?: string } | undefined;

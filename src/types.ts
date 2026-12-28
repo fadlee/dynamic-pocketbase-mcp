@@ -24,6 +24,8 @@ export interface Collection {
   createRule?: string | null;
   updateRule?: string | null;
   deleteRule?: string | null;
+  authRule?: string | null;
+  manageRule?: string | null;
   indexes?: string[];
   [key: string]: unknown;
 }
@@ -48,9 +50,7 @@ export interface ListResult<T> {
 export interface HealthResponse {
   code: number;
   message: string;
-  data: {
-    canBackup: boolean;
-  };
+  data: Record<string, unknown>;
 }
 
 export interface CreateCollectionArgs {
@@ -63,6 +63,8 @@ export interface CreateCollectionArgs {
   updateRule?: string | null;
   deleteRule?: string | null;
   indexes?: string[];
+  viewQuery?: string;
+  [key: string]: unknown;
 }
 
 export interface UpdateRulesArgs {
@@ -72,6 +74,8 @@ export interface UpdateRulesArgs {
   createRule?: string | null;
   updateRule?: string | null;
   deleteRule?: string | null;
+  authRule?: string | null;
+  manageRule?: string | null;
 }
 
 export interface ListRecordsArgs {
